@@ -5,6 +5,10 @@
 #include <SPI.h>
 #include <SD.h>
 #include <driver/i2s.h>
+#include <Adafruit_GFX.h>    
+#include<Adafruit_ST7735.h>
+#include <AnimatedGIF.h>
+
 
 #define SD_CS 5
 
@@ -12,10 +16,22 @@
 #define I2S_WS 25
 #define I2S_DOUT 22
 
+#define TFT_CS    15
+#define TFT_RST   17
+#define TFT_DC    32
+#define TFT_MOSI  13
+#define TFT_CLK   16
+
 uint8_t buffer[4096];
 
 File wavFile;
 
+AnimatedGIF gif;
+File gifFile;
+
+Adafruit_ST7735 tft = Adafruit_ST7735(TFT_CS, TFT_DC, TFT_MOSI, TFT_CLK, TFT_RST);
+
+//wav
 struct WAVHeader {
   char riff[4];
   uint32_t overall_size;
@@ -62,6 +78,7 @@ void setupI2S()
   i2s_set_pin(I2S_NUM_0,&pins);
 }
 
+
 bool openWav(const char* filename)
 {
   wavFile = SD.open(filename);
@@ -106,6 +123,87 @@ void playWav()
   Serial.println("Playback finished");
 }
 
+
+//tft
+
+void setup_tft_display(){
+   Serial.begin(9600);
+  Serial.println("DHTxx test!");
+  tft.initR(INITR_BLACKTAB); // For 1.8" TFT with black tab
+  tft.fillScreen(ST77XX_BLACK);
+   dht.begin();
+ tft.setRotation(1);
+  tft.setCursor(45, 60);             // Set position on screen
+  tft.setTextColor(ST77XX_BLUE);    // Text color
+  tft.setTextSize(2);                // Scale text size
+  tft.println("Hello");
+
+  gif.begin(LITTLE_ENDIAN_PIXELS);
+
+  gif.open(
+      "/cassette.gif",
+      GIFOpenFile,
+      GIFCloseFile,
+      GIFReadFile,
+      GIFSeekFile,
+      GIFDraw
+  );
+}
+
+void * GIFOpenFile(const char *fname, int32_t *pSize)
+{
+    gifFile = SD.open(fname);
+
+    if (!gifFile)
+        return NULL;
+
+    *pSize = gifFile.size();
+    return (void *)&gifFile;
+}
+
+void GIFCloseFile(void *pHandle)
+{
+    File *f = static_cast<File *>(pHandle);
+    if (f) f->close();
+}
+
+int32_t GIFReadFile(GIFFILE *pFile, uint8_t *pBuf, int32_t len)
+{
+    File *f = static_cast<File *>(pFile->fHandle);
+
+    if (!f)
+        return 0;
+
+    return f->read(pBuf, len);
+}
+
+int32_t GIFSeekFile(GIFFILE *pFile, int32_t position)
+{
+    File *f = static_cast<File *>(pFile->fHandle);
+
+    if (!f)
+        return 0;
+
+    f->seek(position);
+
+    return position;
+}
+
+void GIFDraw(GIFDRAW *pDraw)
+{
+    uint16_t *line = (uint16_t *)pDraw->pPixels;
+
+    tft.drawRGBBitmap(
+        pDraw->iX,
+        pDraw->iY,
+        line,
+        pDraw->iWidth,
+        1
+    );
+}
+
+//setup
+
 void setup()
 {
   Serial.begin(115200);
@@ -118,12 +216,24 @@ void setup()
 
   setupI2S();
 
-  if(openWav("/mahaganpati.wav"))
+  if(openWav("/Wav/mahaganpati.wav"))
   {
     playWav();
   }
+
+  setup_tft_display();
 }
 
 void loop()
 {
+loop()
+{
+    playOneAudioBuffer();   // ~4096 bytes
+
+    gif.playFrame(true);
+
+    drawSongTitle();
+
+    readButtons();
+}
 }
