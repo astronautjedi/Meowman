@@ -10,7 +10,7 @@
 
 #define I2S_BCK 26
 #define I2S_WS 25
-#define I2S_DOUT 22
+#define I2S_DOUT 33 
 
 uint8_t buffer[4096];
 
