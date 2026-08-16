@@ -23,8 +23,8 @@
 #define SD_MISO 12
 
 // buttons
-#define PIN_NXT    34
-#define PIN_PRV    35
+#define PIN_NXT    16
+#define PIN_PRV    19
 #define PIN_VOLUP  2
 #define PIN_VOLDN  4
 #define PIN_PSPL   27
@@ -324,8 +324,8 @@ void setupButtons() {
   pinMode(PIN_PSPL, INPUT_PULLUP);
 
   // GPIO 34/35 have no internal pulls - need external pullups on the board
-  pinMode(PIN_NXT, INPUT);
-  pinMode(PIN_PRV, INPUT);
+  pinMode(PIN_NXT, INPUT_PULLUP);
+  pinMode(PIN_PRV, INPUT_PULLUP);
 }
 
 void setup() {
