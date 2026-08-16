@@ -6,11 +6,18 @@
 #include <SD.h>
 #include <driver/i2s.h>
 
-#define SD_CS 5
-
+//pcm5102a
 #define I2S_BCK 26
 #define I2S_WS 25
-#define I2S_DOUT 22
+#define I2S_DOUT 33
+
+//sdcard
+#define SD_CS   15
+#define SD_SCK  14
+#define SD_MOSI 13
+#define SD_MISO 12
+
+SPIClass hspi(HSPI);
 
 uint8_t buffer[4096];
 
@@ -110,11 +117,39 @@ void setup()
 {
   Serial.begin(115200);
 
-  if(!SD.begin(SD_CS))
+  delay(1000);
+
+  Serial.println();
+  Serial.println("=========================");
+  Serial.println("Meowstronaut Walkman");
+  Serial.println("=========================");
+  
+  Serial.println("Initializing HSPI...");
+
+  hspi.begin(
+    SD_SCK,
+    SD_MISO,
+    SD_MOSI,
+    SD_CS
+  );
+
+
+  Serial.println("Initializing SD card...");
+
+  if (!SD.begin(SD_CS, hspi))
   {
-    Serial.println("SD failed");
-    while(1);
+    Serial.println("SD card initialization FAILED!");
+
+    Serial.println();
+    Serial.println("Check wiring:");
+    Serial.println("SD SCK  -> GPIO 14");
+    Serial.println("SD MISO -> GPIO 12");
+    Serial.println("SD MOSI -> GPIO 13");
+    Serial.println("SD CS   -> GPIO 15");
+
   }
+
+  Serial.println("SD card initialized successfully!");
 
   setupI2S();
 
