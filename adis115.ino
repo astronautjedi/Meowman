@@ -1,47 +1,47 @@
-#include <Adafruit_ADS1X15.h>
-Adafruit_ADS1115 ads; 
+// #include <Adafruit_ADS1X15.h>
+// Adafruit_ADS1115 ads; 
  
-void setup(void)
-{
-  Serial.begin(115200);
+// void setup(void)
+// {
+//   Serial.begin(115200);
  
-  Serial.println("Getting single-ended readings from AIN0..3");
-  Serial.println("ADC Range: +/- 6.144V (1 bit = 3mV/ADS1015, 0.1875mV/ADS1115)");
+//   Serial.println("Getting single-ended readings from AIN0..3");
+//   Serial.println("ADC Range: +/- 6.144V (1 bit = 3mV/ADS1015, 0.1875mV/ADS1115)");
  
-  // The ADC input range (or gain) can be changed via the following
-  // functions, but be careful never to exceed VDD +0.3V max, or to
-  // exceed the upper and lower limits if you adjust the input range!
-  // Setting these values incorrectly may destroy your ADC!
-  //                                                                ADS1015  ADS1115
-  //                                                                -------  -------
-  // ads.setGain(GAIN_TWOTHIRDS);  // 2/3x gain +/- 6.144V  1 bit = 3mV      0.1875mV (default)
-  // ads.setGain(GAIN_ONE);        // 1x gain   +/- 4.096V  1 bit = 2mV      0.125mV
-  //ads.setGain(GAIN_TWO);        // 2x gain   +/- 2.048V  1 bit = 1mV      0.0625mV
-  // ads.setGain(GAIN_FOUR);       // 4x gain   +/- 1.024V  1 bit = 0.5mV    0.03125mV
-  // ads.setGain(GAIN_EIGHT);      // 8x gain   +/- 0.512V  1 bit = 0.25mV   0.015625mV
-  // ads.setGain(GAIN_SIXTEEN);    // 16x gain  +/- 0.256V  1 bit = 0.125mV  0.0078125mV
-  if (!ads.begin())
-  {
-    Serial.println("Failed to initialize ADS.");
-    while (1);
-  }
-}
- //2.707v should be 100%
- //1.772v should be 2%
- //2.707-1.772=0.935 *100=0.00935
- // battery_percentage=100-((2.707-volts)/0.00935)
+//   // The ADC input range (or gain) can be changed via the following
+//   // functions, but be careful never to exceed VDD +0.3V max, or to
+//   // exceed the upper and lower limits if you adjust the input range!
+//   // Setting these values incorrectly may destroy your ADC!
+//   //                                                                ADS1015  ADS1115
+//   //                                                                -------  -------
+//   // ads.setGain(GAIN_TWOTHIRDS);  // 2/3x gain +/- 6.144V  1 bit = 3mV      0.1875mV (default)
+//   // ads.setGain(GAIN_ONE);        // 1x gain   +/- 4.096V  1 bit = 2mV      0.125mV
+//   //ads.setGain(GAIN_TWO);        // 2x gain   +/- 2.048V  1 bit = 1mV      0.0625mV
+//   // ads.setGain(GAIN_FOUR);       // 4x gain   +/- 1.024V  1 bit = 0.5mV    0.03125mV
+//   // ads.setGain(GAIN_EIGHT);      // 8x gain   +/- 0.512V  1 bit = 0.25mV   0.015625mV
+//   // ads.setGain(GAIN_SIXTEEN);    // 16x gain  +/- 0.256V  1 bit = 0.125mV  0.0078125mV
+//   if (!ads.begin())
+//   {
+//     Serial.println("Failed to initialize ADS.");
+//     while (1);
+//   }
+// }
+//  //2.707v should be 100%
+//  //1.772v should be 2%
+//  //2.707-1.772=0.935 *100=0.00935
+//  // battery_percentage=100-((2.707-volts)/0.00935)
 
-void loop(void)
-{
-  int16_t adc0;
-  float volts0,bat_per;
+// void loop(void)
+// {
+//   int16_t adc0;
+//   float volts0,bat_per;
  
-  adc0 = ads.readADC_SingleEnded(0);
+//   adc0 = ads.readADC_SingleEnded(0);
  
-  volts0 = ads.computeVolts(adc0);
-  bat_per= 100-((2.707-volts0)/0.00935)
+//   volts0 = ads.computeVolts(adc0);
+//   bat_per= 100-((2.707-volts0)/0.00935);
  
-  Serial.println("-----------------------------------------------------------");
-  Serial.print("AIN0: "); Serial.print(bat_per); Serial.print("  "); Serial.print(volts0); Serial.println("V");
+//   Serial.println("-----------------------------------------------------------");
+//   Serial.print("AIN0: "); Serial.print(bat_per); Serial.print("  "); Serial.print(volts0); Serial.println("V");
 
-}
+// }
