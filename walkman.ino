@@ -22,27 +22,36 @@
 #define SD_MOSI 13
 #define SD_MISO 12
 
-//buttons
-#define nxt 34
-#define prv 35
-#define vulpus 2
-#define vulneg 4
-#define pspl
+// buttons
+#define PIN_NXT    34
+#define PIN_PRV    35
+#define PIN_VOLUP  2
+#define PIN_VOLDN  4
+#define PIN_PSPL   27
 
 SPIClass hspi(HSPI);
 
 // ---------- audio objects ----------
 
-I2SStream i2sOut;                 // shared I2S output
+I2SStream i2sOut;                 // raw I2S output
+VolumeStream volumeOut(i2sOut);   // volume-controlled output, everything writes here
 EncodedAudioStream *mp3Decoder = nullptr;  // built per-track (needs fresh decoder state each file)
 
 uint8_t buffer[4096];
 
+float currentVolume = 0.6f;       // 0.0 - 1.0
+
 // ---------- playlist ----------
 
-std::vector<String> playlist;     // filenames, e.g. "/song.mp3"
-std::vector<int> playOrder;       // shuffled indices into playlist
+std::vector<String> playlist;     // filenames, e.g. "/song.mp3", in SD scan order
 size_t playPointer = 0;
+
+// pendingSkip: 0 = none, 1 = next was pressed, -1 = prev was pressed.
+// Consumed once per track by playNext() to decide how to move the pointer.
+volatile int pendingSkip = 0;
+
+// pause state, toggled by pspl
+volatile bool paused = false;
 
 // ---------- WAV header ----------
 
@@ -64,6 +73,83 @@ struct MyWavHeader {
   uint32_t data_size;
 };
 
+// ---------- buttons / debounce ----------
+
+struct Button {
+  int pin;
+  bool lastRaw;
+  bool stable;
+  unsigned long lastChangeMs;
+};
+
+const unsigned long DEBOUNCE_MS = 40;
+
+Button btnNext{PIN_NXT, HIGH, HIGH, 0};
+Button btnPrev{PIN_PRV, HIGH, HIGH, 0};
+Button btnVolUp{PIN_VOLUP, HIGH, HIGH, 0};
+Button btnVolDn{PIN_VOLDN, HIGH, HIGH, 0};
+Button btnPausePlay{PIN_PSPL, HIGH, HIGH, 0};
+
+// returns true exactly once, on the debounced transition to pressed (LOW)
+bool pressedEdge(Button &b) {
+  bool raw = digitalRead(b.pin);
+
+  if (raw != b.lastRaw) {
+    b.lastChangeMs = millis();
+    b.lastRaw = raw;
+  }
+
+  if ((millis() - b.lastChangeMs) > DEBOUNCE_MS && b.stable != raw) {
+    b.stable = raw;
+    if (b.stable == LOW) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void applyVolume() {
+  volumeOut.setVolume(currentVolume);
+  Serial.printf("Volume: %.2f\n", currentVolume);
+}
+
+// Poll all buttons. Call this frequently (every audio chunk) so controls
+// stay responsive mid-track, not just between songs.
+void checkButtons() {
+  if (pressedEdge(btnVolUp)) {
+    currentVolume = min(1.0f, currentVolume + 0.05f);
+    applyVolume();
+  }
+  if (pressedEdge(btnVolDn)) {
+    currentVolume = max(0.0f, currentVolume - 0.05f);
+    applyVolume();
+  }
+  if (pressedEdge(btnPausePlay)) {
+    paused = !paused;
+    Serial.println(paused ? "Paused" : "Resumed");
+  }
+  if (pressedEdge(btnNext)) {
+    pendingSkip = 1;
+    Serial.println("Next requested");
+  }
+  if (pressedEdge(btnPrev)) {
+    pendingSkip = -1;
+    Serial.println("Prev requested");
+  }
+}
+
+// Blocks while paused, still servicing buttons so pspl/nxt/prv work
+// even while the track is on hold. Returns true if a skip was requested
+// while paused (caller should bail out of playback).
+bool waitWhilePaused() {
+  while (paused) {
+    checkButtons();
+    if (pendingSkip != 0) return true;
+    delay(20);
+  }
+  return false;
+}
+
 // ---------- helpers ----------
 
 bool hasExtension(const String &name, const char *ext) {
@@ -84,7 +170,6 @@ void buildPlaylist() {
     if (!file.isDirectory()) {
       String name = file.name();
       if (hasExtension(name, ".wav") || hasExtension(name, ".mp3")) {
-        // ensure it starts with "/"
         if (!name.startsWith("/")) name = "/" + name;
         playlist.push_back(name);
       }
@@ -97,28 +182,6 @@ void buildPlaylist() {
   Serial.println("Playlist:");
   for (size_t i = 0; i < playlist.size(); i++) {
     Serial.printf("  [%u] %s\n", (unsigned)i, playlist[i].c_str());
-  }
-}
-
-void shufflePlaylist() {
-  playOrder.clear();
-  for (size_t i = 0; i < playlist.size(); i++) playOrder.push_back(i);
-
-  // Fisher-Yates shuffle
-  randomSeed(esp_random());
-  for (int i = playOrder.size() - 1; i > 0; i--) {
-    int j = random(0, i + 1);
-    int tmp = playOrder[i];
-    playOrder[i] = playOrder[j];
-    playOrder[j] = tmp;
-  }
-
-  playPointer = 0;
-
-  Serial.println();
-  Serial.println("Shuffled order:");
-  for (size_t i = 0; i < playOrder.size(); i++) {
-    Serial.printf("  %u -> %s\n", (unsigned)i, playlist[playOrder[i]].c_str());
   }
 }
 
@@ -141,7 +204,6 @@ void playWav(const String &filename) {
   Serial.printf("Bits: %d\n", header.bits_per_sample);
   Serial.printf("Data Size: %lu\n", header.data_size);
 
-  // reconfigure I2S output for this file's format
   auto config = i2sOut.defaultConfig(TX_MODE);
   config.sample_rate = header.sample_rate;
   config.channels = header.channels;
@@ -151,12 +213,23 @@ void playWav(const String &filename) {
   config.pin_data = I2S_DOUT;
   i2sOut.begin(config);
 
+  auto volConfig = volumeOut.defaultConfig();
+  volConfig.copyFrom(config);
+  volumeOut.begin(volConfig);
+  applyVolume();
+
   size_t bytesRead;
   while ((bytesRead = wavFile.read(buffer, sizeof(buffer))) > 0) {
-    i2sOut.write(buffer, bytesRead);
+    checkButtons();
+
+    if (waitWhilePaused()) break;
+    if (pendingSkip != 0) break;
+
+    volumeOut.write(buffer, bytesRead);
   }
 
   wavFile.close();
+  volumeOut.end();
   i2sOut.end();
 
   Serial.println("WAV playback finished");
@@ -174,8 +247,6 @@ void playMp3(const String &filename) {
   Serial.println("===== MP3 =====");
   Serial.printf("File: %s\n", filename.c_str());
 
-  // I2S output: start with a sane default, the decoder will update
-  // sample rate / channels automatically once it reads the first frame.
   auto config = i2sOut.defaultConfig(TX_MODE);
   config.sample_rate = 44100;
   config.channels = 2;
@@ -185,13 +256,23 @@ void playMp3(const String &filename) {
   config.pin_data = I2S_DOUT;
   i2sOut.begin(config);
 
-  // fresh decoder per track
-  mp3Decoder = new EncodedAudioStream(&i2sOut, new MP3DecoderHelix());
+  auto volConfig = volumeOut.defaultConfig();
+  volConfig.copyFrom(config);
+  volumeOut.begin(volConfig);
+  applyVolume();
+
+  // fresh decoder per track, writes into volumeOut (which writes into i2sOut)
+  mp3Decoder = new EncodedAudioStream(&volumeOut, new MP3DecoderHelix());
   mp3Decoder->begin();
 
   StreamCopy copier(*mp3Decoder, mp3File);
 
   while (mp3File.available()) {
+    checkButtons();
+
+    if (waitWhilePaused()) break;
+    if (pendingSkip != 0) break;
+
     if (!copier.copy()) break;
   }
 
@@ -200,6 +281,7 @@ void playMp3(const String &filename) {
   mp3Decoder = nullptr;
 
   mp3File.close();
+  volumeOut.end();
   i2sOut.end();
 
   Serial.println("MP3 playback finished");
@@ -218,20 +300,33 @@ void playFile(const String &filename) {
 }
 
 void playNext() {
-  if (playOrder.empty()) return;
+  if (playlist.empty()) return;
 
-  if (playPointer >= playOrder.size()) {
-    // reshuffle and start over once we've played everything
-    shufflePlaylist();
+  Serial.printf("Now playing [%u]: %s\n", (unsigned)playPointer, playlist[playPointer].c_str());
+  playFile(playlist[playPointer]);
+
+  if (pendingSkip == 1) {
+    playPointer = (playPointer + 1) % playlist.size();
+  } else if (pendingSkip == -1) {
+    playPointer = (playPointer - 1 + playlist.size()) % playlist.size();
+  } else {
+    // finished naturally -> just move on to the next track
+    playPointer = (playPointer + 1) % playlist.size();
   }
-
-  int idx = playOrder[playPointer];
-  playPointer++;
-
-  playFile(playlist[idx]);
+  pendingSkip = 0;
 }
 
 // ---------- setup / loop ----------
+
+void setupButtons() {
+  pinMode(PIN_VOLUP, INPUT_PULLUP);
+  pinMode(PIN_VOLDN, INPUT_PULLUP);
+  pinMode(PIN_PSPL, INPUT_PULLUP);
+
+  // GPIO 34/35 have no internal pulls - need external pullups on the board
+  pinMode(PIN_NXT, INPUT);
+  pinMode(PIN_PRV, INPUT);
+}
 
 void setup() {
   Serial.begin(115200);
@@ -241,17 +336,17 @@ void setup() {
   Serial.println("=========================");
   Serial.println("Meowstronaut Walkman");
   Serial.println("=========================");
-  Serial.println("Initializing HSPI...");
 
+  setupButtons();
+
+  Serial.println("Initializing HSPI...");
   hspi.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
 
   Serial.println("Initializing SD card...");
-
   if (!SD.begin(SD_CS, hspi)) {
     Serial.println("SD card initialization FAILED!");
     return;
   }
-
   Serial.println("SD card initialized successfully!");
 
   buildPlaylist();
@@ -261,16 +356,18 @@ void setup() {
     return;
   }
 
-  shufflePlaylist();
+  // playlist order stays as scanned - only the starting point is random
+  randomSeed(esp_random());
+  playPointer = random(0, playlist.size());
+  Serial.printf("Starting at pointer %u -> %s\n", (unsigned)playPointer, playlist[playPointer].c_str());
 
   // AudioTools logging (optional, comment out if too noisy)
   // AudioLogger::instance().begin(Serial, AudioLogger::Warning);
 }
 
 void loop() {
-  if 
   playNext();
-  // small gap between tracks
-  delay(250);
+  delay(100); // small gap between tracks
 }
+
 
