@@ -269,6 +269,19 @@ void playMp3(const String &filename) {
 
   while (mp3File.available()) {
     checkButtons();
+/*
+ * Meowstronaut walkman
+ */
+
+#include <SPI.h>
+#include <SD.h>
+#include <vector>
+
+#include "AudioTools.h"
+#include "AudioTools/AudioCodecs/CodecMP3Helix.h"
+…}
+
+
 
     if (waitWhilePaused()) break;
     if (pendingSkip != 0) break;
@@ -324,13 +337,13 @@ void setupButtons() {
   pinMode(PIN_PSPL, INPUT_PULLUP);
 
   // GPIO 34/35 have no internal pulls - need external pullups on the board
-  pinMode(PIN_NXT, INPUT_PULLUP);
+  pinMode(PIN_NXT, INPUT);
   pinMode(PIN_PRV, INPUT_PULLUP);
 }
 
 void setup() {
   Serial.begin(115200);
-  delay(1000);
+  delay(100);
 
   Serial.println();
   Serial.println("=========================");
